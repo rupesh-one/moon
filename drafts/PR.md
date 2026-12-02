@@ -29,4 +29,4 @@ The changelog entry is under `## Unreleased`.
 
 `cargo nextest run -p moon_cache_remote` passed 57 tests. Clippy reports nothing for that crate.
 
-Against a peer that accepts the connection and then stops reading, the 60 second draft failed at about 80 seconds; the 5 minute interval fails at about 5m20s. Without the ping, that peer holds the request open.
+Against a peer that accepts the connection and then stops reading, the 60 second draft failed at about 80 seconds; the 5 minute interval is expected to fail at about 5m20s (not re-run yet). Without the ping, that peer holds the request open.
