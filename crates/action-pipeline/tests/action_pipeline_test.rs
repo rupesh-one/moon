@@ -237,5 +237,42 @@ mod action_pipeline {
                 ]
             );
         }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn high_ready_later_runs_before_queued_normal() {
+            let sandbox = create_sandbox("pipeline");
+            let mocker = WorkspaceMocker::new(sandbox.path()).with_default_projects();
+
+            let reqs = RunRequirements::default();
+            let mut graph = mocker.create_action_graph().await;
+
+            for target in ["late-normal-a", "late-normal-b", "late-high"] {
+                graph
+                    .run_task_by_target(
+                        &Target::parse(&format!("priority:{target}")).unwrap(),
+                        &reqs,
+                    )
+                    .await
+                    .unwrap();
+            }
+
+            let (context, graph) = graph.build();
+            let mut pipeline = mocker.mock_action_pipeline().await;
+            pipeline.concurrency = 1;
+
+            let actions = pipeline.run_with_context(graph, context).await.unwrap();
+
+            assert_eq!(
+                get_labels(actions),
+                [
+                    "SyncWorkspace",
+                    "SyncProject(priority)",
+                    "RunTask(priority:late-high-base)",
+                    "RunTask(priority:late-high)",
+                    "RunTask(priority:late-normal-a)",
+                    "RunTask(priority:late-normal-b)"
+                ]
+            );
+        }
     }
 }

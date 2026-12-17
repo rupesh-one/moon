@@ -37,3 +37,15 @@ tasks:
     command: echo low
     options:
       priority: low
+
+  late-high:
+    command: echo high
+    deps: [late-high-base]
+    options:
+      priority: high
+  late-high-base:
+    command: echo base
+  late-normal-a:
+    command: echo a
+  late-normal-b:
+    command: echo b

@@ -22,7 +22,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{RwLock, Semaphore, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, RwLock, Semaphore, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, instrument, warn};
@@ -286,11 +286,23 @@ impl ActionPipeline {
                     return job_handles;
                 }
 
+                // Wait for a free concurrency slot before choosing the next job, so
+                // the choice is made among every job that is ready at that moment.
+                // Choosing first and waiting on the semaphore afterwards queues jobs
+                // in the order they became ready, which ignores task priority.
+                let permit = job_context
+                    .semaphore
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .expect("Failed to dispatch job!");
+
                 // If none is returned, then we are waiting on other currently running
                 // nodes to complete, but sometimes they cannot advance without
                 // awaiting the current job handles. So to move this forward, only
                 // advance 1 handle at a time!
                 let Some(node_index) = dispatcher.next().await else {
+                    drop(permit);
                     job_handles.join_next().await;
 
                     continue;
@@ -325,6 +337,7 @@ impl ActionPipeline {
 
                 // Otherwise run the action topologically
                 job_handles.spawn(dispatch_job_with_permit(
+                    permit,
                     node.to_owned(),
                     node_index.index(),
                     job_context.clone(),
@@ -515,19 +528,13 @@ async fn dispatch_job(
 }
 
 async fn dispatch_job_with_permit(
+    permit: OwnedSemaphorePermit,
     node: ActionNode,
     node_index: usize,
     job_context: JobContext,
     app_context: Arc<AppContext>,
     action_context: Arc<ActionContext>,
 ) {
-    let permit = job_context
-        .semaphore
-        .clone()
-        .acquire_owned()
-        .await
-        .expect("Failed to dispatch job!");
-
     dispatch_job(node, node_index, job_context, app_context, action_context).await;
 
     drop(permit);
