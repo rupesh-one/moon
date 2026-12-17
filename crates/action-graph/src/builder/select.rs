@@ -9,6 +9,7 @@
 //! inserted and the edges are linked, and the serial ordering links.
 
 use super::RequestId;
+use super::shard::assign_jobs;
 use crate::action_graph_error::ActionGraphError;
 use crate::action_graph_options::{RunRequirements, TaskOrigin};
 use moon_action::{ActionNode, RunTaskNode};
@@ -492,22 +493,16 @@ impl<'query> TaskSelector<'query> {
                 candidates = affected_candidates;
             }
 
-            let job_size = candidates.len().div_ceil(job_total);
+            let (closures, weights) = self.collect_closures(&candidates, reqs);
+            let jobs = assign_jobs(&closures, &weights, job_total);
 
-            // The last jobs can start past the end (10 candidates over 6 jobs
-            // leaves the last one empty), and must then run nothing, instead of
-            // every candidate
-            let stop = if job_index == job_total - 1 {
-                candidates.len()
-            } else {
-                (job_size * (job_index + 1)).min(candidates.len())
-            };
-            let start = (job_size * job_index).min(stop);
+            candidates = candidates
+                .into_iter()
+                .zip(jobs)
+                .filter_map(|(candidate, job)| (job == job_index).then_some(candidate))
+                .collect();
 
-            candidates.truncate(stop);
-            candidates.drain(..start);
-
-            size = Some(job_size);
+            size = Some(candidates.len());
         }
 
         let mut targets = vec![];
@@ -519,6 +514,50 @@ impl<'query> TaskSelector<'query> {
         }
 
         Ok((targets, size))
+    }
+
+    /// The tasks that each candidate runs (itself, and its dependencies that
+    /// pass the CI check), as indices into the weight of each task.
+    fn collect_closures(
+        &self,
+        candidates: &[(Arc<Task>, TaskOrigin)],
+        reqs: &RunRequirements,
+    ) -> (Vec<Vec<usize>>, Vec<u64>) {
+        let mut task_indices = FxHashMap::<Target, usize>::default();
+        let mut index_of = |task: &Task| {
+            let next = task_indices.len();
+
+            *task_indices.entry(task.target.clone()).or_insert(next)
+        };
+
+        let mut closures = Vec::with_capacity(candidates.len());
+
+        for (task, _) in candidates {
+            let mut closure = vec![index_of(task)];
+
+            if !reqs.no_dependencies
+                && self
+                    .workspace_graph
+                    .tasks
+                    .get_unexpanded(&task.target)
+                    .is_ok()
+            {
+                self.workspace_graph.tasks.traverse_within_filtered_nodes(
+                    &[task.as_ref()],
+                    Direction::Outgoing,
+                    Depth::Deep,
+                    |edge| !matches!(edge, TaskDependencyType::Cleanup),
+                    |dep_task| !reqs.ci_check || dep_task.should_run(reqs.ci),
+                    |dep_task, _, _| closure.push(index_of(dep_task)),
+                );
+            }
+
+            closures.push(closure);
+        }
+
+        let weights = vec![1; task_indices.len()];
+
+        (closures, weights)
     }
 
     fn run_primary_tasks(

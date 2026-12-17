@@ -15,6 +15,7 @@
 mod assemble;
 mod place;
 mod select;
+mod shard;
 
 use crate::action_graph::ActionGraph;
 use crate::action_graph_error::ActionGraphError;

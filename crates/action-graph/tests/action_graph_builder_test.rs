@@ -3492,7 +3492,9 @@ mod action_graph_builder {
             }
 
             // Dependents are added to the candidates before they're partitioned,
-            // so that they're spread across jobs like the requested targets
+            // so that they're placed like the requested targets. Every dependent
+            // depends on the others below it, so the chain is placed in one job,
+            // as splitting it would run the shared tasks in both
             #[tokio::test(flavor = "multi_thread")]
             async fn partitions_after_expanding_dependents() {
                 let sandbox = create_sandbox("tasks");
@@ -3520,7 +3522,7 @@ mod action_graph_builder {
                         .take_partition(request)
                         .unwrap();
 
-                    assert_eq!(partition.size, Some(3));
+                    assert_eq!(partition.size, Some(if job == 0 { 5 } else { 0 }));
 
                     let mut job_targets = partition
                         .targets
@@ -3535,8 +3537,14 @@ mod action_graph_builder {
                 assert_eq!(
                     targets,
                     [
-                        vec!["deps:chain3", "deps:chain4", "deps:chain5"],
-                        vec!["deps:chain1", "deps:chain2"],
+                        vec![
+                            "deps:chain1",
+                            "deps:chain2",
+                            "deps:chain3",
+                            "deps:chain4",
+                            "deps:chain5"
+                        ],
+                        vec![],
                     ]
                 );
             }
@@ -5916,7 +5924,7 @@ mod action_graph_builder {
 
             let BuildOutput { context, graph, .. } = builder.build().await.unwrap();
 
-            assert_eq!(context.primary_targets.len(), 4);
+            assert_eq!(context.primary_targets.len(), 3);
             assert_snapshot!(graph.to_dot());
 
             // 2
@@ -5933,7 +5941,7 @@ mod action_graph_builder {
 
             let BuildOutput { context, graph, .. } = builder.build().await.unwrap();
 
-            assert_eq!(context.primary_targets.len(), 2);
+            assert_eq!(context.primary_targets.len(), 3);
             assert_snapshot!(graph.to_dot());
         }
 
@@ -6012,7 +6020,7 @@ mod action_graph_builder {
             for job in 0..12 {
                 let partition = run_job(&mut container, &wg, job, 12).await;
 
-                assert_eq!(partition.size, Some(1));
+                assert_eq!(partition.size, Some(usize::from(job < 10)));
                 assert_eq!(partition.targets.len(), usize::from(job < 10), "job {job}");
             }
         }
