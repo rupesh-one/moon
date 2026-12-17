@@ -6058,6 +6058,45 @@ mod action_graph_builder {
             }
         }
 
+        // A candidate that is skipped on insert runs nothing, so its
+        // dependencies must not weigh on the job that it's placed in
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_without_the_closures_of_skipped_candidates() {
+            let sandbox = create_sandbox("tasks");
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let wg = container.create_workspace_graph().await;
+            let mut sizes = vec![];
+            let mut skipped = vec![];
+
+            for job in 0..2 {
+                let mut builder = container.create_builder(wg.clone()).await;
+
+                builder.set_requirements(RunRequirements {
+                    ci: true,
+                    ci_check: true,
+                    job: Some(job),
+                    job_total: Some(2),
+                    ..Default::default()
+                });
+
+                let request = builder.run_tasks(vec![
+                    TargetLocator::parse("partition-skipped:job-*").unwrap(),
+                ]);
+                let mut report = builder.build().await.unwrap().report;
+
+                sizes.push(report.take_partition(request).unwrap().targets.len());
+                skipped.extend(
+                    report
+                        .take_ci_skipped_targets()
+                        .into_iter()
+                        .map(|target| target.to_string()),
+                );
+            }
+
+            assert_eq!(sizes, [3, 3]);
+            assert_eq!(skipped, ["partition-skipped:job-skipped"]);
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn partitions_by_ci_weight() {
             let sandbox = create_sandbox("tasks");

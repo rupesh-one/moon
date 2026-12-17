@@ -498,7 +498,10 @@ impl<'query> TaskSelector<'query> {
             let mut order = (0..candidates.len()).collect::<Vec<_>>();
             order.sort_by(|&a, &b| candidates[a].0.target.cmp(&candidates[b].0.target));
 
-            let sorted = order.iter().map(|&i| &candidates[i].0).collect::<Vec<_>>();
+            let sorted = order
+                .iter()
+                .map(|&i| (&candidates[i].0, candidates[i].1))
+                .collect::<Vec<_>>();
             let (closures, weights) = self.collect_closures(&sorted, reqs);
             let mut jobs = vec![0; candidates.len()];
 
@@ -530,10 +533,11 @@ impl<'query> TaskSelector<'query> {
     }
 
     /// The tasks that each candidate runs (itself, and its dependencies that
-    /// pass the CI check), as indices into the weight of each task.
+    /// pass the CI check), as indices into the weight of each task. A
+    /// candidate that is skipped on insert runs none.
     fn collect_closures(
         &self,
-        candidates: &[&Arc<Task>],
+        candidates: &[(&Arc<Task>, TaskOrigin)],
         reqs: &RunRequirements,
     ) -> (Vec<Vec<usize>>, Vec<u64>) {
         let mut task_indices = FxHashMap::<Target, usize>::default();
@@ -547,7 +551,14 @@ impl<'query> TaskSelector<'query> {
 
         let mut closures = Vec::with_capacity(candidates.len());
 
-        for task in candidates {
+        for (task, origin) in candidates {
+            if (reqs.ci_check && !task.should_run(reqs.ci))
+                || is_persistent_task_skipped(task, *origin, reqs)
+            {
+                closures.push(vec![]);
+                continue;
+            }
+
             let mut closure = vec![index_of(task)];
 
             if !reqs.no_dependencies
@@ -780,11 +791,7 @@ impl<'query> TaskSelector<'query> {
         // running. When the targets were not requested (the command chose
         // them), they're only ran when another task depends on them. In CI,
         // they're also never ran as a dependent of another task
-        if task.is_persistent()
-            && origin != TaskOrigin::Dependency
-            && (reqs.skip_persistent
-                || (reqs.ci && reqs.ci_check && origin == TaskOrigin::Dependent))
-        {
+        if is_persistent_task_skipped(task, origin, reqs) {
             debug!(
                 task_target = task.target.as_str(),
                 "Not running persistent task {} because it has not been requested, and no task depends on it",
@@ -1384,6 +1391,12 @@ impl<'query> TaskSelector<'query> {
 
         Ok(tasks)
     }
+}
+
+fn is_persistent_task_skipped(task: &Task, origin: TaskOrigin, reqs: &RunRequirements) -> bool {
+    task.is_persistent()
+        && origin != TaskOrigin::Dependency
+        && (reqs.skip_persistent || (reqs.ci && reqs.ci_check && origin == TaskOrigin::Dependent))
 }
 
 /// The weight of a task when balancing jobs: the job weights entry for the
