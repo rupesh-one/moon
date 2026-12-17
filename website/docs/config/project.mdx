@@ -1564,6 +1564,24 @@ tasks:
 > String formats are powered by the
 > [humantime](https://docs.rs/humantime/2.1.0/humantime/fn.parse_duration.html) crate.
 
+#### `ciWeight`<VersionLabel version="3.0.0" />
+
+<HeadingApiLink to="/api/types/interface/TaskOptionsConfig#ciWeight" />
+
+The relative cost of running the task, used to balance the tasks of a
+[partitioned CI run](../guides/ci#parallelizing-tasks) (`--job`, `--job-total`) across jobs. A job's
+cost is the sum of the weights of the tasks that it runs, including dependencies. Defaults to `1`. A
+weight of `0` lets the task run as a dependency in any number of jobs at no cost. An entry in the
+`--job-weights` file overrides this option.
+
+```yaml title="moon.yml" {5}
+tasks:
+  build:
+    command: 'some-costly-build'
+    options:
+      ciWeight: 10
+```
+
 #### `envFile`
 
 <HeadingApiLink to="/api/types/interface/TaskOptionsConfig#envFile" />

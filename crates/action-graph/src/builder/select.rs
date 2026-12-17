@@ -493,8 +493,21 @@ impl<'query> TaskSelector<'query> {
                 candidates = affected_candidates;
             }
 
-            let (closures, weights) = self.collect_closures(&candidates, reqs);
-            let jobs = assign_jobs(&closures, &weights, job_total);
+            // Place the candidates in target order, so that every job computes
+            // the same placement, whatever order the tasks were loaded in
+            let mut order = (0..candidates.len()).collect::<Vec<_>>();
+            order.sort_by(|&a, &b| candidates[a].0.target.cmp(&candidates[b].0.target));
+
+            let sorted = order.iter().map(|&i| &candidates[i].0).collect::<Vec<_>>();
+            let (closures, weights) = self.collect_closures(&sorted, reqs);
+            let mut jobs = vec![0; candidates.len()];
+
+            for (job, &i) in assign_jobs(&closures, &weights, job_total)
+                .into_iter()
+                .zip(&order)
+            {
+                jobs[i] = job;
+            }
 
             candidates = candidates
                 .into_iter()
@@ -520,21 +533,21 @@ impl<'query> TaskSelector<'query> {
     /// pass the CI check), as indices into the weight of each task.
     fn collect_closures(
         &self,
-        candidates: &[(Arc<Task>, TaskOrigin)],
+        candidates: &[&Arc<Task>],
         reqs: &RunRequirements,
     ) -> (Vec<Vec<usize>>, Vec<u64>) {
         let mut task_indices = FxHashMap::<Target, usize>::default();
         let mut weights = vec![];
         let mut index_of = |task: &Task| {
             *task_indices.entry(task.target.clone()).or_insert_with(|| {
-                weights.push(task.options.ci_weight.unwrap_or(1));
+                weights.push(get_task_weight(task, reqs));
                 weights.len() - 1
             })
         };
 
         let mut closures = Vec::with_capacity(candidates.len());
 
-        for (task, _) in candidates {
+        for task in candidates {
             let mut closure = vec![index_of(task)];
 
             if !reqs.no_dependencies
@@ -1371,4 +1384,19 @@ impl<'query> TaskSelector<'query> {
 
         Ok(tasks)
     }
+}
+
+/// The weight of a task when balancing jobs: the job weights entry for the
+/// target, then for the task ID (`:task`), then the `ciWeight` option, then 1.
+fn get_task_weight(task: &Task, reqs: &RunRequirements) -> u64 {
+    reqs.job_weights
+        .as_ref()
+        .and_then(|weights| {
+            weights
+                .get(task.target.as_str())
+                .or_else(|| weights.get(&format!(":{}", task.id)))
+        })
+        .copied()
+        .or(task.options.ci_weight)
+        .unwrap_or(1)
 }

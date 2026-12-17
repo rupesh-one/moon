@@ -3,18 +3,24 @@ use moon_common::is_ci;
 use moon_config::PipelineActionSwitch;
 use moon_task::Target;
 use petgraph::graph::NodeIndex;
+use rustc_hash::FxHashMap;
+use std::sync::Arc;
+
+/// Weights of tasks by target (`project:task`) or by task ID (`:task`).
+pub type JobWeights = Arc<FxHashMap<String, u64>>;
 
 #[derive(Clone, Debug)]
 pub struct RunRequirements {
-    pub ci: bool,                 // Are we in a CI environment
-    pub ci_check: bool,           // Check the `runInCI` option
-    pub no_dependencies: bool,    // Don't insert dependency tasks that weren't selected
-    pub dependents: Depth,        // Add dependent tasks of the selected tasks
-    pub interactive: bool,        // Entire pipeline is interactive
-    pub job: Option<usize>,       // Current job index
-    pub job_total: Option<usize>, // Total amount of jobs
-    pub skip_affected: bool,      // Skip all affected checks
-    pub skip_persistent: bool,    // Skip persistent tasks that aren't a dependency
+    pub ci: bool,                        // Are we in a CI environment
+    pub ci_check: bool,                  // Check the `runInCI` option
+    pub no_dependencies: bool,           // Don't insert dependency tasks that weren't selected
+    pub dependents: Depth,               // Add dependent tasks of the selected tasks
+    pub interactive: bool,               // Entire pipeline is interactive
+    pub job: Option<usize>,              // Current job index
+    pub job_total: Option<usize>,        // Total amount of jobs
+    pub job_weights: Option<JobWeights>, // Task weights by target or `:task`
+    pub skip_affected: bool,             // Skip all affected checks
+    pub skip_persistent: bool,           // Skip persistent tasks that aren't a dependency
 }
 
 impl Default for RunRequirements {
@@ -27,6 +33,7 @@ impl Default for RunRequirements {
             interactive: false,
             job: None,
             job_total: None,
+            job_weights: None,
             skip_affected: false,
             skip_persistent: false,
         }

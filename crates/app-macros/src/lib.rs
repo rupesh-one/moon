@@ -100,6 +100,15 @@ pub fn with_shared_exec_args(attr: TokenStream, item: TokenStream) -> TokenStrea
             )]
             pub job_total: Option<usize>
         },
+        quote! {
+            #[arg(
+                long,
+                env = "MOON_JOB_WEIGHTS",
+                help = "Relative path to a JSON map of task weights (by target or `:task`) in which to balance jobs",
+                help_heading = super::HEADING_PARALLELISM,
+            )]
+            pub job_weights: Option<std::path::PathBuf>
+        },
     ];
 
     if params.passthrough {

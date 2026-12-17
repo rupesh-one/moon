@@ -222,10 +222,11 @@
   - The `SetupProto` action now depends on the `SyncWorkspace` action, like the `SetupToolchain`
     action, instead of being a root of the graph.
   - Partitioned CI runs (`--job`, `--job-total`) now balance jobs by the cost of the tasks that each
-    job runs, including dependencies, instead of giving each job an equal count of targets.
-    Targets that share dependencies are placed in the same job when that doesn't make the run
-    finish later, so shared dependencies run in fewer jobs. Weigh tasks with the new `ciWeight`
-    task option.
+    job runs, including dependencies, instead of giving each job an equal count of targets. Targets
+    that share dependencies are placed in the same job when that doesn't make the run finish later,
+    so shared dependencies run in fewer jobs. Weigh tasks with the new `ciWeight` task option, or
+    with the new `--job-weights` option (`MOON_JOB_WEIGHTS`), a JSON file that maps targets or
+    `:task` IDs to weights, such as durations recorded in previous runs.
 - **Action pipeline**
   - The `InstallDependencies` action now decides whether dependencies were installed before moon ran
     (for a first install, which isn't deduped, and to skip installing in CI), and which lockfiles to

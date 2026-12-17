@@ -175,6 +175,18 @@ the total number of jobs available, and `--job` is the current index (0 based) a
 When these options are passed, moon will only run affected [targets](../concepts/target) based on
 the current job slice.
 
+Jobs are balanced by the weight of the tasks that each job runs, including dependencies. A task
+weighs 1 by default. Set the [`ciWeight`](../config/project#ciweight) task option, or pass
+`--job-weights` with a JSON file that maps targets, or task IDs for every project, to weights. A
+file entry overrides `ciWeight`. Every job must read the same file.
+
+```json title="weights.json"
+{
+  "app:build": 120,
+  ":test": 30
+}
+```
+
 <Tabs groupId="ci-env">
 <TabItem value="github" label="GitHub">
 

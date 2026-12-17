@@ -6107,6 +6107,61 @@ mod action_graph_builder {
                 ]
             );
         }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_by_job_weights() {
+            let sandbox = create_sandbox("tasks");
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let wg = container.create_workspace_graph().await;
+            let weights = Arc::new(FxHashMap::from_iter([
+                ("partition-weights:job-light-1".to_owned(), 6),
+                (":job-light-1".to_owned(), 1),
+                (":job-heavy".to_owned(), 1),
+            ]));
+            let mut targets = vec![];
+
+            for job in 0..2 {
+                let mut builder = container.create_builder(wg.clone()).await;
+
+                builder.set_requirements(RunRequirements {
+                    job: Some(job),
+                    job_total: Some(2),
+                    job_weights: Some(Arc::clone(&weights)),
+                    ..Default::default()
+                });
+
+                let request = builder.run_tasks(vec![
+                    TargetLocator::parse("partition-weights:job-*").unwrap(),
+                ]);
+                let partition = builder
+                    .build()
+                    .await
+                    .unwrap()
+                    .report
+                    .take_partition(request)
+                    .unwrap();
+
+                let mut job_targets = partition
+                    .targets
+                    .into_iter()
+                    .map(|(_, target)| target.to_string())
+                    .collect::<Vec<_>>();
+                job_targets.sort();
+
+                targets.push(job_targets);
+            }
+
+            // A target entry wins over a task entry, which wins over `ciWeight`
+            assert_eq!(
+                targets,
+                [
+                    vec!["partition-weights:job-light-1".to_owned()],
+                    std::iter::once("partition-weights:job-heavy".to_owned())
+                        .chain((2..=6).map(|i| format!("partition-weights:job-light-{i}")))
+                        .collect(),
+                ]
+            );
+        }
     }
 
     // How dependencies roots compose actions, for each kind of root, with
