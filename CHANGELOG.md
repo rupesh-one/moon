@@ -221,6 +221,11 @@
     version still run their tasks with the workspace's, which they set up on their own.
   - The `SetupProto` action now depends on the `SyncWorkspace` action, like the `SetupToolchain`
     action, instead of being a root of the graph.
+  - Partitioned CI runs (`--job`, `--job-total`) now balance jobs by the cost of the tasks that each
+    job runs, including dependencies, instead of giving each job an equal count of targets.
+    Targets that share dependencies are placed in the same job when that doesn't make the run
+    finish later, so shared dependencies run in fewer jobs. Weigh tasks with the new `ciWeight`
+    task option.
 - **Action pipeline**
   - The `InstallDependencies` action now decides whether dependencies were installed before moon ran
     (for a first install, which isn't deduped, and to skip installing in CI), and which lockfiles to
@@ -319,6 +324,8 @@
     a timeout, fails the pipeline as normal. The pipeline summary now also shows how many of the
     failed tasks were allowed to, like `3 failed (3 allowed)`.
     ([#2728](https://github.com/moonrepo/moon/issues/2728))
+  - Added a `ciWeight` task option, the relative cost of running the task, used to balance
+    partitioned CI runs (`--job`, `--job-total`) across jobs. Defaults to 1.
   - Added support for parent traversal globs, with a `...` path segment, like `.../package.json`.
     They match the path after `...` in the directory before it (the project root for project
     relative globs), or in any parent directory up to the workspace root, but never in sibling or

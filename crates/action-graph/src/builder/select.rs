@@ -524,10 +524,12 @@ impl<'query> TaskSelector<'query> {
         reqs: &RunRequirements,
     ) -> (Vec<Vec<usize>>, Vec<u64>) {
         let mut task_indices = FxHashMap::<Target, usize>::default();
+        let mut weights = vec![];
         let mut index_of = |task: &Task| {
-            let next = task_indices.len();
-
-            *task_indices.entry(task.target.clone()).or_insert(next)
+            *task_indices.entry(task.target.clone()).or_insert_with(|| {
+                weights.push(task.options.ci_weight.unwrap_or(1));
+                weights.len() - 1
+            })
         };
 
         let mut closures = Vec::with_capacity(candidates.len());
@@ -554,8 +556,6 @@ impl<'query> TaskSelector<'query> {
 
             closures.push(closure);
         }
-
-        let weights = vec![1; task_indices.len()];
 
         (closures, weights)
     }

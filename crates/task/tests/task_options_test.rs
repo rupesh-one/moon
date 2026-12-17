@@ -49,6 +49,7 @@ mod task_options {
             cache: TaskOptionCache::Enabled(false),
             cache_key: Some("key".into()),
             cache_lifetime: Some("1 day".into()),
+            ci_weight: Some(25),
             env_files: Some(vec![Input::File(stub_file_input(".env"))]),
             env_override: TaskOptionEnvOverride::Enabled(true),
             infer_inputs: true,
@@ -85,7 +86,7 @@ mod task_options {
 
         let json = serde_json::to_value(&options).unwrap();
 
-        assert_eq!(json.as_object().unwrap().len(), 32);
+        assert_eq!(json.as_object().unwrap().len(), 33);
         assert_eq!(json["affectedFiles"].as_object().unwrap().len(), 5);
         assert_eq!(json["onFailure"], "expect");
         assert_eq!(

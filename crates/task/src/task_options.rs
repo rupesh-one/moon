@@ -60,6 +60,9 @@ cacheable!(
         pub cache_lifetime: Option<String>,
 
         #[serde(skip_serializing_if = "Option::is_none")]
+        pub ci_weight: Option<u64>,
+
+        #[serde(skip_serializing_if = "Option::is_none")]
         pub env_files: Option<Vec<Input>>,
 
         #[serde(skip_serializing_if = "is_default")]
@@ -188,6 +191,7 @@ impl Default for TaskOptions {
             cache: TaskOptionCache::Enabled(true),
             cache_key: None,
             cache_lifetime: None,
+            ci_weight: None,
             env_files: None,
             env_override: TaskOptionEnvOverride::default(),
             infer_inputs: false,

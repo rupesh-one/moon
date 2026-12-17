@@ -1293,6 +1293,7 @@ checks:
                 r"
 options:
   cache: false
+  ciWeight: 25
   onFailure: expect
   runDepsInParallel: false
   mergeDeps: replace
@@ -1304,6 +1305,7 @@ options:
             let opts = config.options;
 
             assert_eq!(opts.cache, Some(TaskOptionCache::Enabled(false)));
+            assert_eq!(opts.ci_weight, Some(25));
             assert_eq!(opts.on_failure, Some(TaskOptionOnFailure::Expect.into()));
             assert_eq!(opts.run_deps_in_parallel, Some(false));
             assert_eq!(opts.merge_deps, Some(MergeStrategy::Replace));

@@ -22,6 +22,14 @@ cacheKey: String?
 @Since { version = "1.29.0" }
 cacheLifetime: String?
 
+/// The relative cost of running the task, used to balance the tasks
+/// of a partitioned CI run (`--job`, `--job-total`) across jobs.
+/// A job's cost is the sum of the weights of the tasks that it runs,
+/// including dependencies. Defaults to 1. A weight of 0 lets the task
+/// run as a dependency in any number of jobs at no cost.
+@Since { version = "3.0.0" }
+ciWeight: UInt?
+
 /// Loads and sets environment variables from the `.env` file(s) when
 /// running the task.
 envFile: TaskOptionEnvFile?

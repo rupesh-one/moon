@@ -495,6 +495,15 @@ config_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cache_lifetime: Option<String>,
 
+        /// The relative cost of running the task, used to balance the tasks
+        /// of a partitioned CI run (`--job`, `--job-total`) across jobs.
+        /// A job's cost is the sum of the weights of the tasks that it runs,
+        /// including dependencies. Defaults to 1. A weight of 0 lets the task
+        /// run as a dependency in any number of jobs at no cost.
+        /// @since 3.0.0
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ci_weight: Option<u64>,
+
         /// Loads and sets environment variables from the `.env` file(s) when
         /// running the task.
         #[setting(nested)]

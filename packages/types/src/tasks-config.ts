@@ -480,6 +480,16 @@ export interface TaskOptionsConfig {
 	 */
 	cacheLifetime?: string | null;
 	/**
+	 * The relative cost of running the task, used to balance the tasks
+	 * of a partitioned CI run (`--job`, `--job-total`) across jobs.
+	 * A job's cost is the sum of the weights of the tasks that it runs,
+	 * including dependencies. Defaults to 1. A weight of 0 lets the task
+	 * run as a dependency in any number of jobs at no cost.
+	 *
+	 * @since 3.0.0
+	 */
+	ciWeight?: number | null;
+	/**
 	 * Loads and sets environment variables from the `.env` file(s) when
 	 * running the task.
 	 */
@@ -1036,6 +1046,16 @@ export interface PartialTaskOptionsConfig {
 	 * @since 1.29.0
 	 */
 	cacheLifetime?: string | null;
+	/**
+	 * The relative cost of running the task, used to balance the tasks
+	 * of a partitioned CI run (`--job`, `--job-total`) across jobs.
+	 * A job's cost is the sum of the weights of the tasks that it runs,
+	 * including dependencies. Defaults to 1. A weight of 0 lets the task
+	 * run as a dependency in any number of jobs at no cost.
+	 *
+	 * @since 3.0.0
+	 */
+	ciWeight?: number | null;
 	/**
 	 * Loads and sets environment variables from the `.env` file(s) when
 	 * running the task.

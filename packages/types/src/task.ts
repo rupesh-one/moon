@@ -29,6 +29,7 @@ export interface TaskOptions {
 	cache?: boolean | 'local' | 'remote';
 	cacheKey?: string | null;
 	cacheLifetime?: string | null;
+	ciWeight?: number | null;
 	envFiles?: string[] | null;
 	envOverride?: boolean | string[];
 	inferInputs?: boolean;

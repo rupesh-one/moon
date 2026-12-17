@@ -6057,6 +6057,56 @@ mod action_graph_builder {
                 assert!(partition.targets.is_empty(), "job {job}");
             }
         }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_by_ci_weight() {
+            let sandbox = create_sandbox("tasks");
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let wg = container.create_workspace_graph().await;
+            let mut targets = vec![];
+
+            for job in 0..2 {
+                let mut builder = container.create_builder(wg.clone()).await;
+
+                builder.set_requirements(RunRequirements {
+                    job: Some(job),
+                    job_total: Some(2),
+                    ..Default::default()
+                });
+
+                let request = builder.run_tasks(vec![
+                    TargetLocator::parse("partition-weights:job-*").unwrap(),
+                ]);
+                let partition = builder
+                    .build()
+                    .await
+                    .unwrap()
+                    .report
+                    .take_partition(request)
+                    .unwrap();
+
+                let mut job_targets = partition
+                    .targets
+                    .into_iter()
+                    .map(|(_, target)| target.to_string())
+                    .collect::<Vec<_>>();
+                job_targets.sort();
+
+                targets.push(job_targets);
+            }
+
+            // The heavy task weighs as much as the 6 light ones, and the
+            // shared dependency weighs nothing
+            assert_eq!(
+                targets,
+                [
+                    vec!["partition-weights:job-heavy".to_owned()],
+                    (1..=6)
+                        .map(|i| format!("partition-weights:job-light-{i}"))
+                        .collect(),
+                ]
+            );
+        }
     }
 
     // How dependencies roots compose actions, for each kind of root, with
