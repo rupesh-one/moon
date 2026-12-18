@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+#### 🚀 Updates
+
+- Partitioned CI runs (`--job`, `--job-total`) now balance jobs by the cost of the tasks that each
+  job runs, including dependencies, instead of giving each job an equal count of targets. Targets
+  that share dependencies are placed in the same job when that doesn't make the run finish later,
+  so shared dependencies run in fewer jobs. Weigh tasks with the new `--job-weights` option
+  (`MOON_JOB_WEIGHTS`), a JSON file that maps targets or `:task` IDs to weights, such as durations
+  recorded in previous runs.
+
 ## 2.6.4
 
 #### 🚀 Updates

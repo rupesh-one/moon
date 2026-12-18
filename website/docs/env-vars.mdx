@@ -137,6 +137,7 @@ Most map to a command line option.
 | `MOON_SUMMARY`           | `--summary`           | Print a summary of all actions that ran in the pipeline.                                                 |
 | `MOON_JOB`               | `--job`               | Zero-based index of the current job (for [CI job sharding](./guides/ci)).                                |
 | `MOON_JOB_TOTAL`         | `--job-total`         | Total amount of jobs to run.                                                                             |
+| `MOON_JOB_WEIGHTS`       | `--job-weights`       | Relative path to a JSON map of task weights (by target or `:task`) in which to balance jobs.             |
 | `MOON_AFFECTED`          | `--affected`          | Only run tasks affected by changed files.                                                                |
 | `MOON_BASE`              | `--base`              | Base branch, commit, or revision to compare [affected](./concepts/affected) against.                     |
 | `MOON_HEAD`              | `--head`              | Current branch, commit, or revision to compare with.                                                     |
