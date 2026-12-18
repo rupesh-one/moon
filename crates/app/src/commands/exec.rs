@@ -9,7 +9,7 @@ use clap::{Args, ValueEnum};
 use iocraft::prelude::element;
 use moon_action::Action;
 use moon_action_context::ActionContext;
-use moon_action_graph::{ActionGraph, ActionGraphBuilderOptions, RunRequirements};
+use moon_action_graph::{ActionGraph, ActionGraphBuilderOptions, JobWeights, RunRequirements};
 use moon_affected::{DownstreamScope, UpstreamScope};
 use moon_app_macros::{with_affected_args, with_shared_exec_args};
 use moon_cache::CacheMode;
@@ -23,6 +23,7 @@ use petgraph::graph::NodeIndex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use starbase_utils::json;
 use std::fmt;
+use std::sync::Arc;
 use tracing::{debug, instrument, warn};
 
 #[derive(Clone, Debug, Default, PartialEq, ValueEnum)]
@@ -496,6 +497,7 @@ impl ExecWorkflow {
                     interactive: self.args.interactive,
                     job,
                     job_total,
+                    job_weights: self.load_job_weights()?,
                     // Forcing runs tasks even when not affected, but still
                     // tracks affected files for the `affectedFiles` option.
                     skip_affected: !self.affected || self.args.force,
@@ -710,6 +712,22 @@ impl ExecWorkflow {
 
     fn get_job_total(&self) -> Option<usize> {
         self.plan.pipeline.job_total.or(self.args.job_total)
+    }
+
+    fn load_job_weights(&self) -> miette::Result<Option<JobWeights>> {
+        let Some(rel_path) = &self.args.job_weights else {
+            return Ok(None);
+        };
+
+        let path = if rel_path.is_absolute() {
+            rel_path.to_path_buf()
+        } else {
+            self.session.working_dir.join(rel_path)
+        };
+
+        debug!(weights = ?path, "Received job weights, attempting to load");
+
+        Ok(Some(Arc::new(json::read_file(path)?)))
     }
 
     fn get_no_actions(&self) -> bool {

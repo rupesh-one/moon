@@ -5311,7 +5311,7 @@ mod action_graph_builder {
 
             let (context, graph) = builder.build();
 
-            assert_eq!(context.primary_targets.len(), 4);
+            assert_eq!(context.primary_targets.len(), 3);
             assert_snapshot!(graph.to_dot());
 
             // 2
@@ -5333,8 +5333,100 @@ mod action_graph_builder {
 
             let (context, graph) = builder.build();
 
-            assert_eq!(context.primary_targets.len(), 2);
+            assert_eq!(context.primary_targets.len(), 3);
             assert_snapshot!(graph.to_dot());
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_by_job_weights() {
+            let sandbox = create_sandbox("tasks");
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let weights = std::sync::Arc::new(FxHashMap::from_iter([
+                ("partition-weights:job-light-1".to_owned(), 6),
+                (":job-light-1".to_owned(), 1),
+                (":job-heavy".to_owned(), 6),
+            ]));
+            let mut targets = vec![];
+
+            for job in 0..2 {
+                let mut builder = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+
+                let partition = builder
+                    .run_tasks(
+                        vec![TargetLocator::parse("partition-weights:job-*").unwrap()],
+                        RunRequirements {
+                            job: Some(job),
+                            job_total: Some(2),
+                            job_weights: Some(weights.clone()),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+
+                let mut job_targets = partition
+                    .targets
+                    .into_values()
+                    .map(|target| target.to_string())
+                    .collect::<Vec<_>>();
+                job_targets.sort();
+
+                targets.push(job_targets);
+            }
+
+            // A target entry wins over a task entry, which wins over the default
+            // weight of 1
+            assert_eq!(
+                targets,
+                [
+                    vec![
+                        "partition-weights:job-heavy",
+                        "partition-weights:job-light-2",
+                        "partition-weights:job-light-4",
+                        "partition-weights:job-light-6",
+                    ],
+                    vec![
+                        "partition-weights:job-light-1",
+                        "partition-weights:job-light-3",
+                        "partition-weights:job-light-5",
+                    ],
+                ]
+            );
+        }
+
+        // A candidate that is skipped on insert runs nothing, so its
+        // dependencies must not weigh on the job that it's placed in
+        #[tokio::test(flavor = "multi_thread")]
+        async fn partitions_without_the_closures_of_skipped_candidates() {
+            let sandbox = create_sandbox("tasks");
+            let mut container = ActionGraphContainer::new(sandbox.path());
+            let mut sizes = vec![];
+
+            for job in 0..2 {
+                let mut builder = container
+                    .create_builder(container.create_workspace_graph().await)
+                    .await;
+
+                let partition = builder
+                    .run_tasks(
+                        vec![TargetLocator::parse("partition-skipped:job-*").unwrap()],
+                        RunRequirements {
+                            ci: true,
+                            ci_check: true,
+                            job: Some(job),
+                            job_total: Some(2),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+
+                sizes.push(partition.targets.len());
+            }
+
+            assert_eq!(sizes, [3, 3]);
         }
     }
 

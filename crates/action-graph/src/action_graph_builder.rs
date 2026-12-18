@@ -51,18 +51,22 @@ macro_rules! insert_node_or_exit {
     }};
 }
 
+/// Weights of tasks by target (`project:task`) or by task ID (`:task`).
+pub type JobWeights = Arc<FxHashMap<String, u64>>;
+
 #[derive(Clone, Debug)]
 pub struct RunRequirements {
-    pub ci: bool,                    // Are we in a CI environment
-    pub ci_check: bool,              // Check the `runInCI` option
-    pub dependencies: UpstreamScope, // Run dependency tasks
-    pub dependents: DownstreamScope, // Run dependent tasks
-    pub include_relations: bool,     // Include graph relations for affected
-    pub interactive: bool,           // Entire pipeline is interactive
-    pub job: Option<usize>,          // Current job index
-    pub job_total: Option<usize>,    // Total amount of jobs
-    pub skip_affected: bool,         // Skip all affected checks
-    pub skip_persistent: bool,       // Skip persistent tasks that aren't a dependency
+    pub ci: bool,                        // Are we in a CI environment
+    pub ci_check: bool,                  // Check the `runInCI` option
+    pub dependencies: UpstreamScope,     // Run dependency tasks
+    pub dependents: DownstreamScope,     // Run dependent tasks
+    pub include_relations: bool,         // Include graph relations for affected
+    pub interactive: bool,               // Entire pipeline is interactive
+    pub job: Option<usize>,              // Current job index
+    pub job_total: Option<usize>,        // Total amount of jobs
+    pub job_weights: Option<JobWeights>, // Task weights by target or `:task`
+    pub skip_affected: bool,             // Skip all affected checks
+    pub skip_persistent: bool,           // Skip persistent tasks that aren't a dependency
 }
 
 impl Default for RunRequirements {
@@ -76,10 +80,25 @@ impl Default for RunRequirements {
             interactive: false,
             job: None,
             job_total: None,
+            job_weights: None,
             skip_affected: false,
             skip_persistent: false,
         }
     }
+}
+
+/// The weight of a task when balancing jobs: the job weights entry for the
+/// target, then for the task ID (`:task`), then 1.
+fn get_task_weight(task: &Task, reqs: &RunRequirements) -> u64 {
+    reqs.job_weights
+        .as_ref()
+        .and_then(|weights| {
+            weights
+                .get(task.target.as_str())
+                .or_else(|| weights.get(&format!(":{}", task.id)))
+        })
+        .copied()
+        .unwrap_or(1)
 }
 
 #[derive(Debug, Default)]
@@ -725,31 +744,34 @@ impl<'query> ActionGraphBuilder<'query> {
                 tasks = new_tasks;
             }
 
-            // Then slice and partition the tasks based on the job index and total
-            let size = tasks.len().div_ceil(job_total);
-            let (start, stop) =
-                // beginning
-                if job_index == 0 {
-                    (0, size)
-                }
-                // end
-                else if job_index == job_total - 1 {
-                    ((size * job_index), tasks.len())
-                }
-                // middle
-                else {
-                    ((size * job_index), (size * (job_index + 1)))
-                };
+            // Place the tasks in target order, so that every job computes the
+            // same placement, whatever order the tasks were loaded in
+            let mut order = (0..tasks.len()).collect::<Vec<_>>();
+            order.sort_by(|&a, &b| tasks[a].target.cmp(&tasks[b].target));
 
-            if tasks.get(start).is_some() {
-                if tasks.get(stop).is_some() {
-                    tasks = tasks[start..stop].to_vec();
-                } else {
-                    tasks = tasks[start..].to_vec();
-                }
+            let sorted = order
+                .iter()
+                .map(|&i| Arc::clone(&tasks[i]))
+                .collect::<Vec<_>>();
+
+            // Then place each task in a job by its dependency closure and the
+            // finish time of the jobs, so the busiest job finishes earliest
+            let (closures, weights) = self.collect_closures(&sorted, &reqs).await?;
+            let placed = crate::shard::assign_jobs(&closures, &weights, job_total);
+
+            let mut jobs = vec![0; tasks.len()];
+
+            for (job, &i) in placed.into_iter().zip(&order) {
+                jobs[i] = job;
             }
 
-            partition.size = Some(size);
+            tasks = tasks
+                .into_iter()
+                .zip(jobs)
+                .filter_map(|(task, job)| (job == job_index).then_some(task))
+                .collect();
+
+            partition.size = Some(tasks.len());
         }
 
         for task in tasks {
@@ -759,6 +781,68 @@ impl<'query> ActionGraphBuilder<'query> {
         }
 
         Ok(partition)
+    }
+
+    /// The tasks that each candidate runs (itself, and its dependencies that
+    /// pass the CI check), as indices into the weight of each task. A candidate
+    /// that is skipped on insert runs none.
+    async fn collect_closures(
+        &mut self,
+        candidates: &[Arc<Task>],
+        reqs: &RunRequirements,
+    ) -> miette::Result<(Vec<Vec<usize>>, Vec<u64>)> {
+        let mut task_indices = FxHashMap::<Target, usize>::default();
+        let mut weights = vec![];
+        let mut closures = Vec::with_capacity(candidates.len());
+
+        for candidate in candidates {
+            if (reqs.ci_check && !candidate.should_run(reqs.ci))
+                || (reqs.skip_persistent && candidate.is_persistent())
+            {
+                closures.push(vec![]);
+                continue;
+            }
+
+            let mut closure = vec![];
+            let mut visited = FxHashSet::<Target>::default();
+            let mut pending = vec![Arc::clone(candidate)];
+
+            while let Some(task) = pending.pop() {
+                if !visited.insert(task.target.clone()) {
+                    continue;
+                }
+
+                let index = *task_indices.entry(task.target.clone()).or_insert_with(|| {
+                    weights.push(get_task_weight(&task, reqs));
+                    weights.len() - 1
+                });
+
+                closure.push(index);
+
+                if matches!(reqs.dependencies, UpstreamScope::None) {
+                    continue;
+                }
+
+                for dep in &task.deps {
+                    if matches!(dep.type_of, TaskDependencyType::Cleanup) {
+                        continue;
+                    }
+
+                    for dep_task in self
+                        .internal_resolve_tasks_from_target(&dep.target, true)
+                        .await?
+                    {
+                        if !reqs.ci_check || dep_task.should_run(reqs.ci) {
+                            pending.push(dep_task);
+                        }
+                    }
+                }
+            }
+
+            closures.push(closure);
+        }
+
+        Ok((closures, weights))
     }
 
     #[instrument(skip(self, plan))]
