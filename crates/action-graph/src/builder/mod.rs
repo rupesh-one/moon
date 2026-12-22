@@ -34,6 +34,7 @@ use petgraph::graph::NodeIndex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use select::{ProvisionRequest, RequestResult, TaskSelector};
 use std::sync::Arc;
+use std::time::Instant;
 use tracing::debug;
 
 /// Identifies a request, so that its result can be read from the [`BuildReport`].
@@ -351,6 +352,7 @@ impl ActionGraphBuilder {
     /// Build the graph from every request, in the order they were made.
     pub async fn build(mut self) -> miette::Result<BuildOutput> {
         debug!("Building action graph");
+        let stage_start = Instant::now();
 
         // Validate the job up front, before any work is done
         if let (Some(index), Some(total)) = (self.requirements.job, self.requirements.job_total)
@@ -361,6 +363,7 @@ impl ActionGraphBuilder {
 
         let changed_files = self.changed_files.take();
         let (affected, affected_depth) = self.create_affected_tracker(&changed_files).await?;
+        debug!(elapsed_ms = stage_start.elapsed().as_millis() as u64, "[stage] affected tracker created");
 
         let query = match &self.query {
             Some(input) => Some(build_query(input)?),
@@ -402,6 +405,7 @@ impl ActionGraphBuilder {
         }
 
         let mut plan = selector.finish();
+        debug!(elapsed_ms = stage_start.elapsed().as_millis() as u64, "[stage] selection finished");
         let layout = place::place(
             &self.app_context,
             &self.workspace_graph,
@@ -409,6 +413,7 @@ impl ActionGraphBuilder {
             &plan,
         )
         .await?;
+        debug!(elapsed_ms = stage_start.elapsed().as_millis() as u64, "[stage] place finished");
         let assembled = assemble::assemble(
             &self.app_context,
             &self.workspace_graph,
@@ -417,6 +422,7 @@ impl ActionGraphBuilder {
             &mut plan,
         )
         .await?;
+        debug!(elapsed_ms = stage_start.elapsed().as_millis() as u64, "[stage] assemble finished");
 
         let mut report = BuildReport {
             nodes: assembled.request_nodes,
@@ -480,9 +486,12 @@ impl ActionGraphBuilder {
             context.changed_files = files;
         }
 
+        let graph = assembled.graph.with_layout_graph(Arc::new(layout));
+        debug!(elapsed_ms = stage_start.elapsed().as_millis() as u64, "[stage] action graph built");
+
         Ok(BuildOutput {
             context,
-            graph: assembled.graph.with_layout_graph(Arc::new(layout)),
+            graph,
             report,
         })
     }

@@ -26,6 +26,7 @@ use moon_workspace_graph::{GraphConnections, WorkspaceGraph};
 use petgraph::Direction;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
+use std::time::Instant;
 use tracing::debug;
 
 /// The identity of a task instance: its target, and the args and env of the
@@ -438,6 +439,7 @@ impl<'query> TaskSelector<'query> {
         locators: &[TargetLocator],
         reqs: &RunRequirements,
     ) -> miette::Result<(Vec<(usize, Target)>, Option<usize>)> {
+        let stage_start = Instant::now();
         let mut tasks = vec![];
 
         for locator in locators {
@@ -448,6 +450,11 @@ impl<'query> TaskSelector<'query> {
         // front, so that the candidates don't depend on which tasks have been
         // inserted (or skipped) by the time the dependents are expanded
         let mut candidates = self.collect_candidates(tasks, reqs.dependents)?;
+        debug!(
+            elapsed_ms = stage_start.elapsed().as_millis() as u64,
+            candidates = candidates.len(),
+            "[stage] select: candidates collected"
+        );
 
         // Determine the affected state of each task up front, as marking
         // lazily while inserting would depend on the order of the targets.
@@ -469,6 +476,11 @@ impl<'query> TaskSelector<'query> {
             } else {
                 affected.track_tasks().await?;
             }
+
+            debug!(
+                elapsed_ms = stage_start.elapsed().as_millis() as u64,
+                "[stage] select: affected tracking finished"
+            );
         }
 
         let mut size = None;
@@ -517,6 +529,12 @@ impl<'query> TaskSelector<'query> {
                 targets.push((index, task.target.clone()));
             }
         }
+
+        debug!(
+            elapsed_ms = stage_start.elapsed().as_millis() as u64,
+            targets = targets.len(),
+            "[stage] select: insertion finished"
+        );
 
         Ok((targets, size))
     }
