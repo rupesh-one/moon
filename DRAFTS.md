@@ -1,37 +1,20 @@
 # Drafts
 
-## Comment on moonrepo/moon#2887
+## Reply on moonrepo/moon#2887
 
-Thanks for picking this up, we'd use it to decide how many CI jobs to start. I built the branch at 8bda0cc41 and tried it on a small workspace. Three things came up:
+Thanks for the quick turnaround! I rebuilt at 46d275103 and reran my cases. The `cache: false` and `runInCI` ones now match a real run, and so do version ranges with the default setup.
 
-1. **It can drop a task that still needs to run.** `outputs_are_present` checks that the dependency's outputs exist, but they can be from a different hash, since `is_cached` doesn't restore anything. To reproduce, in a git repo with a project `p`:
+The stale outputs fix still misses one case: when the dependency isn't cached. `dependencies_are_determined` only rejects the files on disk if the dependency was a hit (`cached.contains(..) && !outputs_reusable.contains(..)`). For a miss, it only checks that they exist. With the same example:
 
-   ```yaml
-   # p/moon.yml
-   tasks:
-     writes:
-       command: cp src.txt out.txt
-       inputs: ['src.txt']
-       outputs: ['out.txt']
-     consumes:
-       command: cp out.txt final.txt
-       inputs: []
-       outputs: ['final.txt']
-       deps:
-         - target: '~:writes'
-           cacheStrategy: outputs
-   ```
+- Put `A` in `p/src.txt` and run `moon run p:consumes`.
+- Put `C` in `p/src.txt` and run `moon query tasks --exclude-cached`.
 
-   - Put `B` in `p/src.txt` and run `moon run p:writes`.
-   - Put `A` in `p/src.txt` and run `moon run p:consumes`.
-   - Put `B` back and run `moon query tasks --exclude-cached`.
+The query keeps `writes` but excludes `consumes`, because it's hashed with the `out.txt` from `A`. `moon run p:consumes` then executes both. If I delete the outputs first, the query keeps both.
 
-   `out.txt` still has `A`, so `consumes` matches its old run and is excluded along with `writes`. But `moon run p:consumes` restores `writes` from the cache and then executes `consumes`. Only trusting the dependency's outputs when its `is_cached` returned `HydrateFrom::PreviousOutput` should fix it, since that's what a run checks before it reuses files on disk.
+I think the `cached` check can go: with the `outputs` strategy, keep the dependent unless the dependency was `HydrateFrom::PreviousOutput`. Dependencies that a run leaves out (`runInCI`, another OS) are the exception, since nothing rewrites their files.
 
-2. **Some hashes don't match the ones a run uses.**
+One more on version ranges: with `MOON_TOOLCHAIN_FORCE_GLOBALS` or `MOON_SKIP_SETUP_TOOLCHAIN` set, a run skips the toolchain setup and hashes the range as written, but the query always resolves it. With `node` at `~22.12` and either variable set to `true`, a task that `moon run` reports as cached is still kept.
 
-   - **Toolchain version ranges:** with `node` set to `~22.12`, a task that `moon run` reports as cached is always kept. With `22.12.0` it's excluded. A run hashes the resolved version, but the query doesn't set up toolchains, so it hashes the range as written.
-   - **`cache: false` dependencies:** recorded as `Passthrough` here, but a run records `Passed(hash)`. If the dependent uses the `hash` strategy (the default when the dependency has outputs), it's always kept, even when `moon run` reports it as cached.
-   - **`runInCI: skip` dependencies:** the reverse. With `CI=true`, a run records `Passthrough`, but here the dependency is hashed. With the `hash` strategy, a dependent cached by an earlier CI run is kept. One cached by a local run, where the dependency did run, is excluded even though CI still executes it.
+And a small thing from reading the code: each task clones both sets while holding the lock, which could add up with thousands of tasks. Dependencies always finish in an earlier wave, so one snapshot per wave would do.
 
-3. **Tasks are hashed and looked up one at a time.** With dependencies included, that's a long list in a large monorepo. I haven't measured it, but could tasks that don't depend on each other be checked concurrently?
+I can't approve PRs here, so this needs a review from @milesj. The CI workflows are also waiting for a maintainer to approve them.
