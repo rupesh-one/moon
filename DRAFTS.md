@@ -28,9 +28,10 @@ Thanks for picking this up, we'd use it to decide how many CI jobs to start. I b
 
    `out.txt` still has `A`, so `consumes` matches its old run and is excluded along with `writes`. But `moon run p:consumes` restores `writes` from the cache and then executes `consumes`. Only trusting the dependency's outputs when its `is_cached` returned `HydrateFrom::PreviousOutput` should fix it, since that's what a run checks before it reuses files on disk.
 
-2. **Some dependencies get a different state than in a run.** This matters when the dependent uses the `hash` strategy, which is the default if the dependency has outputs.
+2. **Some hashes don't match the ones a run uses.**
 
-   - `cache: false` is recorded as `Passthrough` here, but a run records `Passed(hash)`. The dependent is always kept, even when `moon run` reports it as cached.
-   - `runInCI: skip` is the reverse. With `CI=true`, a run records `Passthrough`, but here the dependency is hashed. A dependent cached by an earlier CI run is kept. One cached by a local run, where the dependency did run, is excluded even though CI still executes it.
+   - **Toolchain version ranges:** with `node` set to `~22.12`, a task that `moon run` reports as cached is always kept. With `22.12.0` it's excluded. A run hashes the resolved version, but the query doesn't set up toolchains, so it hashes the range as written.
+   - **`cache: false` dependencies:** recorded as `Passthrough` here, but a run records `Passed(hash)`. If the dependent uses the `hash` strategy (the default when the dependency has outputs), it's always kept, even when `moon run` reports it as cached.
+   - **`runInCI: skip` dependencies:** the reverse. With `CI=true`, a run records `Passthrough`, but here the dependency is hashed. With the `hash` strategy, a dependent cached by an earlier CI run is kept. One cached by a local run, where the dependency did run, is excluded even though CI still executes it.
 
 3. **Tasks are hashed and looked up one at a time.** With dependencies included, that's a long list in a large monorepo. I haven't measured it, but could tasks that don't depend on each other be checked concurrently?
